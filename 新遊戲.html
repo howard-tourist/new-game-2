@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <title>常矛獵人：無盡荒野</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #87CEEB; font-family: 'Segoe UI', sans-serif; user-select: none; }
+        #overlay {
+            position: absolute; inset: 0; background: rgba(0,0,0,0.85);
+            display: flex; flex-direction: column; justify-content: center; align-items: center; color: white; z-index: 1000;
+        }
+        .card {
+            background: #222; border: 2px solid #ffd700; padding: 40px; border-radius: 20px; text-align: center;
+            box-shadow: 0 0 30px rgba(255,215,0,0.3);
+        }
+        #ui { position: absolute; top: 20px; left: 20px; color: white; text-shadow: 2px 2px 4px #000; display:none; }
+        #shop {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: #1a1a1a; padding: 30px; border-radius: 15px; border: 3px solid #ffd700;
+            color: white; display: none; z-index: 500; text-align: center;
+        }
+        button {
+            background: #ffd700; border: none; padding: 10px 20px; font-weight: bold;
+            border-radius: 5px; cursor: pointer; font-size: 16px; margin-top: 10px;
+        }
+        button:hover { background: #fff; transform: scale(1.05); }
+        .key-hint { color: #ffd700; font-family: monospace; border: 1px solid #555; padding: 2px 5px; }
+    </style>
+</head>
+<body>
+
+<div id="overlay">
+    <div class="card">
+        <h1 style="color:#ffd700; font-size: 48px; margin-top:0;">🏹 常矛獵人</h1>
+        <p>🖱️ <b>拉動滑鼠</b>：調整角度與力道</p>
+        <p>⌨️ <span class="key-hint">SPACE</span> <b>空白鍵</b>：跳躍</p>
+        <p>⌨️ <span class="key-hint">C</span> <b>鍵</b>：進入商店</p>
+        <button onclick="start()">開始狩獵</button>
+    </div>
+</div>
+
+<div id="ui">
+    <h2 style="margin:0; color:#ffd700;">💰 $<span id="gold">0</span></h2>
+    <p id="stats">威力 Lv.1 | 射程 Lv.1</p>
+</div>
+
+<div id="shop">
+    <h2>⚒️ 部落工坊</h2>
+    <div style="display:flex; gap:20px;">
+        <div>
+            <p>打磨石 (威力)<br><b>$<span id="pCost">100</span></b></p>
+            <button onclick="buy('p')">升級</button>
+        </div>
+        <div>
+            <p>牛筋繩 (射程)<br><b>$<span id="sCost">150</span></b></p>
+            <button onclick="buy('s')">升級</button>
+        </div>
+    </div>
+    <p style="font-size:12px; margin-top:20px; color:#888;">按 C 鍵返回</p>
+</div>
+
+<canvas id="g"></canvas>
+
+<script>
+const cvs = document.getElementById('g'), ctx = cvs.getContext('2d');
+let gold = 0, pLv = 1, sLv = 1, diff = 1, state = 'wait';
+const p = { x: 100, y: 0, bY: 0, vy: 0, jF: -16, g: 0.7, jumping: false };
+let spears = [], preys = [], drag = null, shopOpen = false;
+
+function init() {
+    cvs.width = window.innerWidth; cvs.height = window.innerHeight;
+    p.bY = cvs.height - 120; p.y = p.bY;
+}
+
+function start() { document.getElementById('overlay').style.display='none'; document.getElementById('ui').style.display='block'; state='play'; }
+
+class Prey {
+    constructor() {
+        this.w = 40 + Math.random()*40; this.h = this.w * 0.7;
+        this.x = cvs.width + 50; this.y = cvs.height - 55 - this.h;
+        this.max = (30 + diff*10) * (this.w/40); this.hp = this.max;
+        this.v = (2 + Math.random()*2) * (1 + diff*0.05);
+    }
+    draw() {
+        ctx.fillStyle = '#5d4037'; ctx.fillRect(this.x, this.y, this.w, this.h);
+        ctx.fillStyle = '#000'; ctx.fillRect(this.x, this.y-10, this.w, 5);
+        ctx.fillStyle = '#f00'; ctx.fillRect(this.x, this.y-10, this.w*(this.hp/this.max), 5);
+    }
+}
+
+class Spear {
+    constructor(x,y,vx,vy) { this.x=x; this.y=y; this.vx=vx; this.vy=vy; this.active=true; }
+    draw() {
+        ctx.save(); ctx.translate(this.x, this.y); ctx.rotate(Math.atan2(this.vy, this.vx));
+        ctx.strokeStyle = '#3e2723'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(-20,0); ctx.lineTo(20,0); ctx.lineTo(12,-4); ctx.stroke(); ctx.restore();
+    }
+}
+
+window.onkeydown = e => {
+    if(state!=='play') return;
+    if(e.code==='Space' && !p.jumping) { p.vy=p.jF; p.jumping=true; }
+    if(e.code==='KeyC') { shopOpen=!shopOpen; document.getElementById('shop').style.display=shopOpen?'block':'none'; }
+};
+cvs.onmousedown = e => { if(state==='play' && !shopOpen) drag = { x: e.clientX, y: e.clientY }; };
+cvs.onmousemove = e => { if(drag) drag.cur = { x: e.clientX, y: e.clientY }; };
+cvs.onmouseup = e => {
+    if(drag && drag.cur) {
+        let dx = (drag.x - drag.cur.x)*0.2 * (1+(sLv-1)*0.1);
+        let dy = (drag.y - drag.cur.y)*0.2 * (1+(sLv-1)*0.1);
+        spears.push(new Spear(p.x+20, p.y+20, dx, dy));
+    }
+    drag = null;
+};
+
+function buy(type) {
+    if(type==='p' && gold>=pLv*100) { gold-=pLv*100; pLv++; }
+    if(type==='s' && gold>=sLv*150) { gold-=sLv*150; sLv++; }
+    updateUI();
+}
+
+function updateUI() {
+    document.getElementById('gold').innerText = gold;
+    document.getElementById('stats').innerText = `威力 Lv.${pLv} | 射程 Lv.${sLv}`;
+    document.getElementById('pCost').innerText = pLv*100;
+    document.getElementById('sCost').innerText = sLv*150;
+}
+
+function loop() {
+    ctx.clearRect(0,0,cvs.width,cvs.height);
+    // 地面與背景
+    ctx.fillStyle = '#2e7d32'; ctx.fillRect(0, cvs.height-60, cvs.width, 60);
+    
+    if(state==='play') {
+        p.y += p.vy; p.vy += p.g;
+        if(p.y>=p.bY){ p.y=p.bY; p.vy=0; p.jumping=false; }
+        
+        if(drag && drag.cur) {
+            ctx.setLineDash([5,5]); ctx.beginPath(); ctx.moveTo(p.x+20, p.y+20);
+            ctx.lineTo(p.x+20+(drag.x-drag.cur.x), p.y+20+(drag.y-drag.cur.y));
+            ctx.strokeStyle='#fff'; ctx.stroke(); ctx.setLineDash([]);
+        }
+
+        spears.forEach(s => {
+            s.x+=s.vx; s.vy+=0.4; s.y+=s.vy; s.draw();
+            preys.forEach((pr, i) => {
+                if(s.x>pr.x && s.x<pr.x+pr.w && s.y>pr.y && s.y<pr.y+pr.h) {
+                    pr.hp -= (20 + pLv*10); s.active=false;
+                    if(pr.hp<=0) { gold+=Math.floor(pr.max); preys.splice(i,1); diff+=0.1; updateUI(); }
+                }
+            });
+        });
+        spears = spears.filter(s => s.active && s.y < cvs.height);
+        if(Math.random()<0.02) preys.push(new Prey());
+        preys.forEach((pr,i) => { pr.x-=pr.v; pr.draw(); if(pr.x<-100) preys.splice(i,1); });
+    }
+
+    ctx.fillStyle='#333'; ctx.fillRect(p.x, p.y, p.width, p.height);
+    ctx.fillStyle='#ffccbc'; ctx.fillRect(p.x+5, p.y-25, 30, 30);
+    requestAnimationFrame(loop);
+}
+init(); loop();
+window.onresize = init;
+</script>
+</body>
+</html>
